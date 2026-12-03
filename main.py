@@ -8,7 +8,7 @@ st.set_page_config(page_title="두근두근 급식실", page_icon="🍱")
 # 2. 화면 맨 위에 큰 제목과 날짜 안내를 표시합니다.
 st.title("🍱 두근두근 급식실")
 st.subheader("📅 12월 3일(목) 점심 메뉴")
-st.write("맛있게 먹은 메뉴에 별점(⭐ 0.0 ~ 5.0)을 매기고, 메뉴별 한줄평도 남겨 보세요!")
+st.write("메뉴마다 내 별점(0.0 ~ 5.0)을 매기면 **전체 평균 별점**이 계산됩니다!")
 
 # 3. 오늘의 점심 메뉴 이름과 그림 주소를 딕셔너리(사전) 형태로 묶어서 만듭니다.
 menu_items = {
@@ -38,26 +38,28 @@ def make_random_nickname():
     return f"{random.choice(adjectives)} {random.choice(animals)}"
 
 
-# 별점(0.0 ~ 5.0)에 맞춰 5개의 별 아이콘 모양을 만들어 주는 함수입니다.
+# 평균 별점(0.0 ~ 5.0)에 맞춰 5개의 별 아이콘 모양을 만들어 주는 함수입니다.
 def render_stars(score):
-    full_stars = int(score)  # 꽉 찬 별 개수
-    has_half = (score - full_stars) >= 0.5  # 반쪽(0.5) 별 여부
+    # 0.5 단위로 반올림해서 별 모양을 자연스럽게 표현합니다.
+    rounded = round(score * 2) / 2
+    full_stars = int(rounded)  # 꽉 찬 별 개수
+    has_half = (rounded - full_stars) >= 0.5  # 반쪽(0.5) 별 여부
     empty_stars = 5 - full_stars - (1 if has_half else 0)  # 빈 별 개수
 
-    # 꽉 찬 별은 ⭐, 0.5점은 ✨, 빈 별은 ☆ 로 5개를 채워 보여 줍니다.
     return "⭐" * full_stars + ("✨" if has_half else "") + "☆" * empty_stars
 
 
 # 5. 스트림릿 기억 공간(session_state) 초기화
-# - ratings: 메뉴별 별점 (0.0점부터 시작, 0.5점씩 증가, 최대 5.0점)
-if "ratings" not in st.session_state:
-    st.session_state.ratings = {menu: 0.0 for menu in menu_items}
+# - user_ratings: 메뉴별로 '누가 몇 점을 줬는지' 저장하는 딕셔너리
+#   예: {"꿀호떡": {"성실한 고양이": 5.0, "똑똑한 올빼미": 4.0}}
+if "user_ratings" not in st.session_state:
+    st.session_state.user_ratings = {menu: {} for menu in menu_items}
 
-# - menu_comments: 메뉴별 댓글 목록 (예: {"꿀호떡": [...]})
+# - menu_comments: 메뉴별 댓글 목록
 if "menu_comments" not in st.session_state:
     st.session_state.menu_comments = {menu: [] for menu in menu_items}
 
-# - open_comments: 메뉴별 댓글창 열림/닫힘 상태 (처음에는 모두 닫힘 False)
+# - open_comments: 메뉴별 댓글창 열림/닫힘 상태
 if "open_comments" not in st.session_state:
     st.session_state.open_comments = {menu: False for menu in menu_items}
 
@@ -65,7 +67,18 @@ if "open_comments" not in st.session_state:
 if "nickname" not in st.session_state:
     st.session_state.nickname = make_random_nickname()
 
+
+# 특정 메뉴의 '평균 별점'과 '참여 인원 수'를 계산해 주는 함수입니다.
+def get_average_rating(menu):
+    scores = list(st.session_state.user_ratings[menu].values())
+    if not scores:
+        return 0.0, 0
+    avg = sum(scores) / len(scores)
+    return avg, len(scores)
+
+
 # 상단 내 닉네임 표시 및 변경 버튼
+# (다른 사람처럼 별점을 추가로 매겨 테스트할 때도 '닉네임 변경'을 누르면 바로 새 사람으로 참여 가능!)
 nick_col1, nick_col2 = st.columns([3, 1], vertical_alignment="center")
 with nick_col1:
     st.info(f"내 닉네임: **{st.session_state.nickname}**")
@@ -76,17 +89,20 @@ with nick_col2:
 
 st.divider()
 
-# 6. 🏆 인기 반찬 TOP 3 시상대 영역
+# 6. 🏆 인기 반찬 TOP 3 시상대 영역 (평균 별점 기준)
 st.subheader("🏆 오늘의 인기 메뉴 TOP 3 시상대")
 
-# 별점이 높은 순서대로 메뉴를 정렬합니다.
-sorted_menus = sorted(
-    st.session_state.ratings.items(), key=lambda x: x[1], reverse=True
-)
+# 각 메뉴의 (메뉴명, 평균별점, 참여인원)을 모아서 평균 별점이 높은 순으로 정렬합니다.
+# 점수가 같으면 참여한 사람이 더 많은 메뉴가 위 순위가 됩니다.
+menu_stats = []
+for menu in menu_items:
+    avg_score, voter_count = get_average_rating(menu)
+    menu_stats.append((menu, avg_score, voter_count))
+
+sorted_menus = sorted(menu_stats, key=lambda x: (x[1], x[2]), reverse=True)
 top3 = sorted_menus[:3]
 
 # 시상대처럼 가운데(1등)가 가장 높고, 왼쪽(2등), 오른쪽(3등) 순으로 배치합니다.
-# 괄호 속 '금메달/은메달/동메달' 글자를 없애고 깔끔하게 이모지와 순위만 넣었습니다.
 podium_cols = st.columns(3, vertical_alignment="bottom")
 podium_order = [
     (1, "🥈 2등", "#E2E8F0", 75, 45),   # 왼쪽 칸: 2등
@@ -95,7 +111,7 @@ podium_order = [
 ]
 
 for col_idx, (rank_idx, medal_label, bg_color, img_size, step_height) in enumerate(podium_order):
-    menu_name, score = top3[rank_idx]
+    menu_name, avg_score, voter_count = top3[rank_idx]
     img_url = menu_items[menu_name]
 
     with podium_cols[col_idx]:
@@ -105,8 +121,8 @@ for col_idx, (rank_idx, medal_label, bg_color, img_size, step_height) in enumera
                 <div style="font-weight: bold; font-size: 16px; margin-bottom: 6px;">{medal_label}</div>
                 <img src="{img_url}" style="width: {img_size}px; height: {img_size}px; object-fit: cover; border-radius: 12px; border: 3px solid {bg_color};" />
                 <div style="font-weight: bold; margin-top: 6px; font-size: 15px;">{menu_name}</div>
-                <div style="color: #D97706; font-weight: bold; margin-bottom: 6px;">⭐ {score:.1f}점</div>
-                <div style="background-color: {bg_color}; height: {step_height}px; border-radius: 8px 8px 0 0; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #334155; font-size: 18px;">
+                <div style="color: #D97706; font-weight: bold; font-size: 14px;">⭐ {avg_score:.1f}점 <span style="color: #64748B; font-size: 12px;">({voter_count}명)</span></div>
+                <div style="background-color: {bg_color}; height: {step_height}px; margin-top: 6px; border-radius: 8px 8px 0 0; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #334155; font-size: 18px;">
                     {rank_idx + 1}위
                 </div>
             </div>
@@ -116,41 +132,56 @@ for col_idx, (rank_idx, medal_label, bg_color, img_size, step_height) in enumera
 
 st.divider()
 
-# 7. 메뉴 목록 (그림 + 메뉴 이름 + 별 5개 & 별점 버튼 + 댓글 펼치기 버튼 + 접이식 댓글창)
-st.subheader("🍽️ 메뉴별 별점 & 한줄평")
-st.caption("💡 별점 버튼을 누를 때마다 0.5점씩 올라갑니다! (최대 5.0점, 5.0점에서 한 번 더 누르면 0.0점으로 초기화)")
+# 7. 메뉴 목록 (그림 + 메뉴 이름 & 평균 별점 + 내 별점 버튼 + 댓글 펼치기 버튼)
+st.subheader("🍽️ 메뉴별 평균 별점 & 한줄평")
+st.caption("💡 내 별점 버튼을 누를 때마다 0.5점씩 올라갑니다! (최대 5.0점, 5.0점에서 한 번 더 누르면 내 별점 취소)")
+
+current_user = st.session_state.nickname
 
 for menu, img_url in menu_items.items():
-    # 가로 4칸 구성: [그림(1), 메뉴 이름+별 5개(2.3), 별점 +0.5 버튼(1.3), 댓글 버튼(1.0)]
+    # 가로 4칸 구성: [그림(1), 메뉴 이름+평균별점(2.3), 내 별점 버튼(1.3), 댓글 버튼(1.0)]
     col1, col2, col3, col4 = st.columns([1, 2.3, 1.3, 1.0], vertical_alignment="center")
 
-    current_score = st.session_state.ratings[menu]
+    # 전체 평균 별점과 참여 인원 계산
+    avg_score, voter_count = get_average_rating(menu)
+    # 현재 접속한 사용자(내 닉네임)가 이 메뉴에 준 별점 확인 (아직 안 줬으면 None)
+    my_score = st.session_state.user_ratings[menu].get(current_user, None)
 
     with col1:
         st.image(img_url, width=70)
 
     with col2:
         st.markdown(f"#### {menu}")
-        # 현재 점수에 맞는 별 5개 모양과 숫자를 함께 보여 줍니다.
-        st.markdown(f"{render_stars(current_score)} **({current_score:.1f} / 5.0)**")
+        # 5개 별 모양 + 평균 점수 + 참여 인원 표시
+        st.markdown(
+            f"{render_stars(avg_score)} **평균 {avg_score:.1f}점** ({voter_count}명 참여)"
+        )
 
     with col3:
-        # 버튼을 누르면 0.5점씩 증가하고, 5.0점을 넘어가면 다시 0.0점으로 돌아옵니다.
-        btn_text = f"⭐ {current_score:.1f} (+0.5)" if current_score < 5.0 else "⭐ 5.0 (만점)"
+        # 내가 아직 별점을 안 매겼으면 '내 별점 주기', 매겼으면 내 점수를 표시합니다.
+        if my_score is None:
+            btn_text = "⭐ 별점 주기"
+        elif my_score < 5.0:
+            btn_text = f"내 별점 {my_score:.1f} (+0.5)"
+        else:
+            btn_text = "내 별점 5.0 (만점)"
+
         if st.button(btn_text, key=f"rate_{menu}", use_container_width=True):
-            if current_score < 5.0:
-                st.session_state.ratings[menu] = round(current_score + 0.5, 1)
+            if my_score is None:
+                # 처음 누르면 0.5점부터 시작합니다. (0.0점부터 시작하려면 0.0으로 바꿔도 됩니다)
+                st.session_state.user_ratings[menu][current_user] = 0.5
+            elif my_score < 5.0:
+                st.session_state.user_ratings[menu][current_user] = round(my_score + 0.5, 1)
             else:
-                st.session_state.ratings[menu] = 0.0
+                # 5.0점에서 한 번 더 누르면 내 별점 참여를 취소(초기화)합니다.
+                del st.session_state.user_ratings[menu][current_user]
             st.rerun()
 
     with col4:
-        # 현재 메뉴에 달린 댓글 개수와 열림 상태를 확인합니다.
         comment_count = len(st.session_state.menu_comments[menu])
         is_open = st.session_state.open_comments[menu]
         btn_label = f"💬 {comment_count} ▲" if is_open else f"💬 {comment_count}"
 
-        # 버튼을 누르면 댓글창 열림/닫힘 상태가 반대로 바뀝니다(토글).
         if st.button(btn_label, key=f"toggle_{menu}", use_container_width=True):
             st.session_state.open_comments[menu] = not is_open
             st.rerun()
@@ -158,7 +189,6 @@ for menu, img_url in menu_items.items():
     # 댓글 버튼이 눌려 열림 상태(True)일 때만 해당 메뉴의 댓글창을 펼쳐서 보여 줍니다.
     if st.session_state.open_comments[menu]:
         with st.container(border=True):
-            # 댓글 입력 폼
             with st.form(key=f"form_{menu}", clear_on_submit=True):
                 input_col, submit_col = st.columns([4, 1], vertical_alignment="center")
                 with input_col:
@@ -172,7 +202,6 @@ for menu, img_url in menu_items.items():
 
                 if submitted:
                     if comment_text.strip():
-                        # 한국 표준시(KST)로 현재 시각을 기록합니다.
                         kst = timezone(timedelta(hours=9))
                         now_str = datetime.now(kst).strftime("%H:%M")
 
@@ -188,7 +217,6 @@ for menu, img_url in menu_items.items():
                     else:
                         st.warning("댓글 내용을 입력해 주세요!")
 
-            # 해당 메뉴에 등록된 댓글 목록 표시
             comments = st.session_state.menu_comments[menu]
             if not comments:
                 st.caption("아직 작성된 평이 없습니다. 첫 댓글을 남겨 보세요!")
@@ -200,8 +228,8 @@ for menu, img_url in menu_items.items():
 
 st.divider()
 
-# 8. (보너스 기능) 모든 메뉴의 별점을 한 번에 0.0점으로 되돌리는 초기화 버튼입니다.
-if st.button("🔄 별점 모두 초기화"):
+# 8. (보너스 기능) 모든 메뉴의 별점 기록을 한 번에 초기화하는 버튼입니다.
+if st.button("🔄 전체 별점 기록 초기화"):
     for menu in menu_items:
-        st.session_state.ratings[menu] = 0.0
+        st.session_state.user_ratings[menu] = {}
     st.rerun()
