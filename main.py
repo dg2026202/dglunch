@@ -8,7 +8,7 @@ st.set_page_config(page_title="두근두근 급식실", page_icon="🍱")
 # 2. 화면 맨 위에 큰 제목과 날짜 안내를 표시합니다.
 st.title("🍱 두근두근 급식실")
 st.subheader("📅 12월 3일(목) 점심 메뉴")
-st.write("메뉴마다 내 별점(0.0 ~ 5.0)을 매기면 **전체 평균 별점**이 계산됩니다!")
+st.write("메뉴 옆의 **별(⭐)을 직접 눌러** 1~5점 별점을 매기고, 한줄평도 남겨 보세요!")
 
 # 3. 오늘의 점심 메뉴 이름과 그림 주소를 딕셔너리(사전) 형태로 묶어서 만듭니다.
 menu_items = {
@@ -38,67 +38,62 @@ def make_random_nickname():
     return f"{random.choice(adjectives)} {random.choice(animals)}"
 
 
-# 평균 별점(0.0 ~ 5.0)에 맞춰 5개의 별 아이콘 모양을 만들어 주는 함수입니다.
-def render_stars(score):
-    # 0.5 단위로 반올림해서 별 모양을 자연스럽게 표현합니다.
-    rounded = round(score * 2) / 2
-    full_stars = int(rounded)  # 꽉 찬 별 개수
-    has_half = (rounded - full_stars) >= 0.5  # 반쪽(0.5) 별 여부
-    empty_stars = 5 - full_stars - (1 if has_half else 0)  # 빈 별 개수
+# 5. ★ 모든 접속자가 함께 공유하는 서버 공용 저장소 ★
+# @st.cache_resource를 붙이면 앱이 켜져 있는 동안 모든 사용자(다른 폰/PC 접속자)가
+# 같은 딕셔너리 데이터를 함께 읽고 쓰므로 투표와 댓글이 실시간으로 공유됩니다!
+@st.cache_resource
+def get_shared_store():
+    return {
+        # 메뉴별로 '누가 몇 점을 줬는지' 저장 (예: {"꿀호떡": {"성실한 고양이": 5}})
+        "user_ratings": {menu: {} for menu in menu_items},
+        # 메뉴별 한줄평 댓글 목록 저장
+        "menu_comments": {menu: [] for menu in menu_items},
+    }
 
-    return "⭐" * full_stars + ("✨" if has_half else "") + "☆" * empty_stars
 
+shared_store = get_shared_store()
 
-# 5. 스트림릿 기억 공간(session_state) 초기화
-# - user_ratings: 메뉴별로 '누가 몇 점을 줬는지' 저장하는 딕셔너리
-#   예: {"꿀호떡": {"성실한 고양이": 5.0, "똑똑한 올빼미": 4.0}}
-if "user_ratings" not in st.session_state:
-    st.session_state.user_ratings = {menu: {} for menu in menu_items}
-
-# - menu_comments: 메뉴별 댓글 목록
-if "menu_comments" not in st.session_state:
-    st.session_state.menu_comments = {menu: [] for menu in menu_items}
-
-# - open_comments: 메뉴별 댓글창 열림/닫힘 상태
+# 6. 개인별 화면 상태(session_state) 초기화 (내 닉네임, 내 댓글창 열림 여부)
 if "open_comments" not in st.session_state:
     st.session_state.open_comments = {menu: False for menu in menu_items}
 
-# - nickname: 현재 접속자의 랜덤 동물 닉네임
 if "nickname" not in st.session_state:
     st.session_state.nickname = make_random_nickname()
 
 
-# 특정 메뉴의 '평균 별점'과 '참여 인원 수'를 계산해 주는 함수입니다.
+# 특정 메뉴의 '전체 평균 별점'과 '참여 인원 수'를 계산해 주는 함수입니다.
 def get_average_rating(menu):
-    scores = list(st.session_state.user_ratings[menu].values())
+    scores = list(shared_store["user_ratings"][menu].values())
     if not scores:
         return 0.0, 0
     avg = sum(scores) / len(scores)
     return avg, len(scores)
 
 
-# 상단 내 닉네임 표시 및 변경 버튼
-# (다른 사람처럼 별점을 추가로 매겨 테스트할 때도 '닉네임 변경'을 누르면 바로 새 사람으로 참여 가능!)
-nick_col1, nick_col2 = st.columns([3, 1], vertical_alignment="center")
+# 상단 내 닉네임 표시, 닉네임 변경 버튼, 다른 사람 투표 반영(새로고침) 버튼
+nick_col1, nick_col2, nick_col3 = st.columns([2.4, 1.1, 1.1], vertical_alignment="center")
 with nick_col1:
     st.info(f"내 닉네임: **{st.session_state.nickname}**")
 with nick_col2:
     if st.button("🎲 닉네임 변경", use_container_width=True):
         st.session_state.nickname = make_random_nickname()
         st.rerun()
+with nick_col3:
+    # 다른 친구가 투표한 최신 결과를 바로 반영해서 보고 싶을 때 누릅니다.
+    if st.button("🔄 최신 반영", use_container_width=True):
+        st.rerun()
 
 st.divider()
 
-# 6. 🏆 인기 반찬 TOP 3 시상대 영역 (평균 별점 기준)
+# 7. 🏆 인기 반찬 TOP 3 시상대 영역 (전체 평균 별점 기준)
 st.subheader("🏆 오늘의 인기 메뉴 TOP 3 시상대")
 
-# 각 메뉴의 (메뉴명, 평균별점, 참여인원)을 모아서 평균 별점이 높은 순으로 정렬합니다.
-# 점수가 같으면 참여한 사람이 더 많은 메뉴가 위 순위가 됩니다.
 menu_stats = []
 for menu in menu_items:
     avg_score, voter_count = get_average_rating(menu)
     menu_stats.append((menu, avg_score, voter_count))
 
+# 평균 별점이 높은 순으로 정렬 (점수가 같으면 참여한 사람이 더 많은 메뉴 우선)
 sorted_menus = sorted(menu_stats, key=lambda x: (x[1], x[2]), reverse=True)
 top3 = sorted_menus[:3]
 
@@ -132,53 +127,51 @@ for col_idx, (rank_idx, medal_label, bg_color, img_size, step_height) in enumera
 
 st.divider()
 
-# 7. 메뉴 목록 (그림 + 메뉴 이름 & 평균 별점 + 내 별점 버튼 + 댓글 펼치기 버튼)
-st.subheader("🍽️ 메뉴별 평균 별점 & 한줄평")
-st.caption("💡 내 별점 버튼을 누를 때마다 0.5점씩 올라갑니다! (최대 5.0점, 5.0점에서 한 번 더 누르면 내 별점 취소)")
+# 8. 메뉴 목록 (그림 + 메뉴 이름 & 전체 평균 별점 + 클릭하는 별 5개 + 댓글 펼치기 버튼)
+st.subheader("🍽️ 메뉴별 별점 & 한줄평")
+st.caption("💡 별(⭐)을 직접 클릭하면 1점~5점이 매겨집니다. 선택한 별을 다시 누르면 취소됩니다.")
 
 current_user = st.session_state.nickname
 
 for menu, img_url in menu_items.items():
-    # 가로 4칸 구성: [그림(1), 메뉴 이름+평균별점(2.3), 내 별점 버튼(1.3), 댓글 버튼(1.0)]
-    col1, col2, col3, col4 = st.columns([1, 2.3, 1.3, 1.0], vertical_alignment="center")
+    # 가로 4칸 구성: [그림(1), 메뉴 이름+평균별점(2.2), 클릭하는 별 5개(1.5), 댓글 버튼(0.9)]
+    col1, col2, col3, col4 = st.columns([1, 2.2, 1.5, 0.9], vertical_alignment="center")
 
-    # 전체 평균 별점과 참여 인원 계산
+    # 공용 저장소에서 전체 평균 별점과 참여 인원 계산
     avg_score, voter_count = get_average_rating(menu)
-    # 현재 접속한 사용자(내 닉네임)가 이 메뉴에 준 별점 확인 (아직 안 줬으면 None)
-    my_score = st.session_state.user_ratings[menu].get(current_user, None)
+    # 현재 접속자(내 닉네임)가 이 메뉴에 준 별점 확인 (1~5점 또는 None)
+    my_score = shared_store["user_ratings"][menu].get(current_user, None)
 
     with col1:
         st.image(img_url, width=70)
 
     with col2:
         st.markdown(f"#### {menu}")
-        # 5개 별 모양 + 평균 점수 + 참여 인원 표시
-        st.markdown(
-            f"{render_stars(avg_score)} **평균 {avg_score:.1f}점** ({voter_count}명 참여)"
-        )
+        st.markdown(f"⭐ **평균 {avg_score:.1f}점** ({voter_count}명 참여)")
 
     with col3:
-        # 내가 아직 별점을 안 매겼으면 '내 별점 주기', 매겼으면 내 점수를 표시합니다.
-        if my_score is None:
-            btn_text = "⭐ 별점 주기"
-        elif my_score < 5.0:
-            btn_text = f"내 별점 {my_score:.1f} (+0.5)"
-        else:
-            btn_text = "내 별점 5.0 (만점)"
+        # st.feedback("stars")는 클릭 가능한 별 5개를 보여 줍니다.
+        # 반환값(selected_index)은 0(별1개) ~ 4(별5개) 또는 None(선택 안 함)입니다.
+        # 닉네임이 바뀔 때도 각자의 별점 상태가 정확히 보이도록 key에 current_user를 포함합니다.
+        selected_index = st.feedback("stars", key=f"stars_{menu}_{current_user}")
 
-        if st.button(btn_text, key=f"rate_{menu}", use_container_width=True):
-            if my_score is None:
-                # 처음 누르면 0.5점부터 시작합니다. (0.0점부터 시작하려면 0.0으로 바꿔도 됩니다)
-                st.session_state.user_ratings[menu][current_user] = 0.5
-            elif my_score < 5.0:
-                st.session_state.user_ratings[menu][current_user] = round(my_score + 0.5, 1)
+        # 방금 클릭해서 바뀐 별점(0~4 -> 1~5점)을 공용 저장소에 반영합니다.
+        new_score = (selected_index + 1) if selected_index is not None else None
+        if new_score != my_score:
+            if new_score is None:
+                shared_store["user_ratings"][menu].pop(current_user, None)
             else:
-                # 5.0점에서 한 번 더 누르면 내 별점 참여를 취소(초기화)합니다.
-                del st.session_state.user_ratings[menu][current_user]
+                shared_store["user_ratings"][menu][current_user] = new_score
             st.rerun()
 
+        # 내가 몇 점을 주었는지 아래에 작게 표시합니다.
+        if my_score is not None:
+            st.caption(f"내 별점: {my_score}점")
+        else:
+            st.caption("별을 눌러 평가하세요")
+
     with col4:
-        comment_count = len(st.session_state.menu_comments[menu])
+        comment_count = len(shared_store["menu_comments"][menu])
         is_open = st.session_state.open_comments[menu]
         btn_label = f"💬 {comment_count} ▲" if is_open else f"💬 {comment_count}"
 
@@ -205,7 +198,7 @@ for menu, img_url in menu_items.items():
                         kst = timezone(timedelta(hours=9))
                         now_str = datetime.now(kst).strftime("%H:%M")
 
-                        st.session_state.menu_comments[menu].insert(
+                        shared_store["menu_comments"][menu].insert(
                             0,
                             {
                                 "nickname": st.session_state.nickname,
@@ -217,7 +210,7 @@ for menu, img_url in menu_items.items():
                     else:
                         st.warning("댓글 내용을 입력해 주세요!")
 
-            comments = st.session_state.menu_comments[menu]
+            comments = shared_store["menu_comments"][menu]
             if not comments:
                 st.caption("아직 작성된 평이 없습니다. 첫 댓글을 남겨 보세요!")
             else:
@@ -228,8 +221,8 @@ for menu, img_url in menu_items.items():
 
 st.divider()
 
-# 8. (보너스 기능) 모든 메뉴의 별점 기록을 한 번에 초기화하는 버튼입니다.
+# 9. (보너스 기능) 모든 메뉴의 별점 기록을 한 번에 초기화하는 버튼입니다.
 if st.button("🔄 전체 별점 기록 초기화"):
     for menu in menu_items:
-        st.session_state.user_ratings[menu] = {}
+        shared_store["user_ratings"][menu] = {}
     st.rerun()
