@@ -1,6 +1,8 @@
 import streamlit as st
 st.title('민지가 만든')
 st.write('나의 첫 웹앱🙄')
+import random
+from datetime import datetime, timedelta, timezone
 import streamlit as st
 
 # 1. 웹 페이지의 기본 설정을 합니다. (브라우저 탭 제목 및 아이콘)
@@ -67,3 +69,83 @@ if st.button("🔄 하트 수 모두 초기화"):
     for menu in menu_items:
         st.session_state.likes[menu] = 0
     st.rerun()
+
+# 구분선 추가
+st.divider()
+
+# 7. 로그인 없이 남기는 급식 한줄평 (랜덤 동물 닉네임)
+st.subheader("💬 오늘 급식 어땠나요? 한줄평 남기기")
+
+# 성격을 나타내는 말과 동물 이름 리스트를 준비합니다.
+adjectives = [
+    "성실한", "똑똑한", "게으른", "용감한", "수줍은",
+    "명랑한", "느긋한", "호기심 많은", "다정한", "씩씩한",
+    "배고픈", "행복한", "졸린", "장난꾸러기", "친절한",
+]
+animals = [
+    "고양이", "올빼미", "돌고래", "강아지", "다람쥐",
+    "펭귄", "판다", "여우", "토끼", "코알라",
+    "수달", "호랑이", "알파카", "햄스터", "고슴도치",
+]
+
+# 랜덤 닉네임을 만들어 주는 함수입니다.
+def make_random_nickname():
+    return f"{random.choice(adjectives)} {random.choice(animals)}"
+
+# 접속한 사용자에게 랜덤 동물 닉네임을 한 번 부여해 기억해 둡니다.
+if "nickname" not in st.session_state:
+    st.session_state.nickname = make_random_nickname()
+
+# 작성된 댓글 목록을 저장할 공간을 만듭니다.
+if "comments" not in st.session_state:
+    st.session_state.comments = []
+
+# 현재 부여된 닉네임을 보여 주고, 마음에 안 들면 바꿀 수 있는 버튼을 둡니다.
+nick_col1, nick_col2 = st.columns([3, 1], vertical_alignment="center")
+with nick_col1:
+    st.info(f"내 닉네임: **{st.session_state.nickname}**")
+with nick_col2:
+    if st.button("🎲 닉네임 변경"):
+        st.session_state.nickname = make_random_nickname()
+        st.rerun()
+
+# 댓글 입력 폼을 만듭니다. (엔터키 또는 등록 버튼을 누르면 제출됩니다)
+with st.form(key="comment_form", clear_on_submit=True):
+    comment_text = st.text_input(
+        "급식 소감",
+        placeholder="예: 꿀호떡이 바삭하고 달콤해서 최고였어요!",
+        label_visibility="collapsed",
+    )
+    submitted = st.form_submit_button("✏️ 댓글 등록")
+
+    if submitted:
+        # 빈 칸만 입력한 경우가 아니라면 댓글 목록에 추가합니다.
+        if comment_text.strip():
+            # 스트림릿 클라우드 서버(해외 시간)에서도 한국 시간으로 표시되도록 맞춥니다.
+            kst = timezone(timedelta(hours=9))
+            now_str = datetime.now(kst).strftime("%H:%M")
+
+            # 최신 댓글이 맨 위에 보이도록 리스트의 0번째(맨 앞)에 넣습니다.
+            st.session_state.comments.insert(
+                0,
+                {
+                    "nickname": st.session_state.nickname,
+                    "text": comment_text.strip(),
+                    "time": now_str,
+                },
+            )
+            st.rerun()
+        else:
+            st.warning("댓글 내용을 입력해 주세요!")
+
+# 8. 등록된 댓글 목록을 화면에 보여 줍니다.
+st.write(f"**전체 댓글 ({len(st.session_state.comments)}개)**")
+
+if not st.session_state.comments:
+    st.caption("아직 작성된 평이 없습니다. 첫 번째로 급식 평을 남겨 보세요!")
+else:
+    for item in st.session_state.comments:
+        # 말풍선 모양(st.chat_message)을 활용해 깔끔하게 댓글을 표시합니다.
+        with st.chat_message("user", avatar="🐾"):
+            st.markdown(f"**{item['nickname']}** · `{item['time']}`")
+            st.write(item["text"])
